@@ -11,7 +11,10 @@ permissions:
 jobs:
   build-android:
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 120
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - name: Checkout Android wrapper repository
         uses: actions/checkout@v4
@@ -34,27 +37,25 @@ jobs:
           data = json.loads(p.read_text())
           data["productName"] = "CVEDeck"
           data["identifier"] = "com.neonark.cvedeck"
-          data.setdefault("app", {}).setdefault("windows", [{}])[0].update({
-              "title": "CVEDeck",
-              "width": 412,
-              "height": 915,
-              "resizable": True
-          })
           data["bundle"]["targets"] = ["apk"]
-          p.write_text(json.dumps(data, indent=2) + "\n")
+          p.write_text(json.dumps(data, indent=2) + "\\n")
           PY
+
+      - name: Accept Android SDK licenses and install required packages
+        shell: bash
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018"
 
       - name: Install Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK
-        run: sdkmanager "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Install Rust Android target
         uses: dtolnay/rust-toolchain@stable
@@ -84,7 +85,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' -exec cp {} dist/ \;
+          find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' -exec cp {} dist/ \\;
           test -n "$(find dist -name '*.apk' -print -quit)"
           ls -lh dist
 
