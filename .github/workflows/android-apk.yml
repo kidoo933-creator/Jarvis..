@@ -1,0 +1,97 @@
+name: Build CVEDeck Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Android wrapper repository
+        uses: actions/checkout@v4
+
+      - name: Checkout original CVEDeck source
+        uses: actions/checkout@v4
+        with:
+          repository: HACKER2025998/cvedeck
+          ref: main
+          path: upstream
+
+      - name: Prepare source and Android application identity
+        shell: bash
+        run: |
+          rsync -a --exclude='.git' upstream/ ./
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("src-tauri/tauri.conf.json")
+          data = json.loads(p.read_text())
+          data["productName"] = "CVEDeck"
+          data["identifier"] = "com.neonark.cvedeck"
+          data.setdefault("app", {}).setdefault("windows", [{}])[0].update({
+              "title": "CVEDeck",
+              "width": 412,
+              "height": 915,
+              "resizable": True
+          })
+          data["bundle"]["targets"] = ["apk"]
+          p.write_text(json.dumps(data, indent=2) + "\n")
+          PY
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install Rust Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Configure Android NDK environment
+        shell: bash
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Generate Android project
+        working-directory: src-tauri
+        run: cargo tauri android init --ci --app-name "CVEDeck" --identifier "com.neonark.cvedeck"
+
+      - name: Build Android APK
+        working-directory: src-tauri
+        env:
+          NDK_HOME: ${{ env.ANDROID_NDK_HOME }}
+        run: cargo tauri android build --apk --target aarch64
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          mkdir -p dist
+          find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' -exec cp {} dist/ \;
+          test -n "$(find dist -name '*.apk' -print -quit)"
+          ls -lh dist
+
+      - name: Upload installable APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CVEDeck-Android-APK
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
